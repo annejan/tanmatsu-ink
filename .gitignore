@@ -1,0 +1,11 @@
+build/
+managed_components/
+sdkconfig_*
+badgelink/
+desktop/ink
+desktop/out/
+*.raw
+*.wav
+*.mp4
+.IDF_PATH
+.IDF_TOOLS_PATH

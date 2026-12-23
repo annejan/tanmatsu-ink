@@ -13,6 +13,15 @@ address and undefined-behaviour sanitizers and with the thread sanitizer: clean.
 of size is the same, pixel for pixel, as one after a fresh start. The badge's numbers are in "On the
 badge" below.
 
+## Release 1.0.0 (2026-12-23)
+
+`ink.bin` is the build of `version.txt` 1.0.0 (521840 bytes, 8 AppFS pages), and `metadata/` is what the
+app repository gets: `metadata.json`, three icons (a picture of the film, 9.5 seconds in, from
+`tools/icon.py`) and `LICENSE` with the MIT and the BSD 2-Clause text. The repository's validator
+passes. This binary ran on the badge once, to the end: 36.7 pictures a second, no crash. For a next
+version: `version.txt`, `version` and `revision` in `metadata/metadata.json`, and `APP_REVISION` in the
+`Makefile`.
+
 ## On the badge
 
 Now, 2026-12-23 (ELF e81953b7a for 400x240; 320x192 from the build before it, the same code with the
@@ -108,7 +117,6 @@ What the measurements said:
 - More speed at 400x240 is hard to find now. Not tried: the flow for every second picture (about 3 ms of
   one core); the paper's map from a small tile and a shade for each cell (96 KB less memory to read).
   Tried on a PC and left out: a table from ink to colour needs too many steps of ink to look right.
-- App repository: `metadata.json`, icons (see `../one-take-badge/metadata` and `tools/icon.py`).
 
 ## Decisions
 

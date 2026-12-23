@@ -92,3 +92,9 @@ fullclean: clean
 
 include port-kit/port-kit.mk
 
+
+# The binary that came with the source, without a build
+.PHONY: install-bin
+install-bin: tpk-check-slug
+	test -d $(BADGELINK_DIR) || $(MAKE) badgelink
+	$(BADGELINK) appfs upload $(APP_SLUG) "$(APP_TITLE)" $(APP_REVISION) $(abspath ink.bin)

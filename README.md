@@ -3,10 +3,13 @@
 A demo of 60 seconds: coloured ink in a tray of water, moved by the music. The badge computes all of
 it while it plays: the water's flow, the ink, the paper and the music. The app has no data files.
 
-- `make install`, then `make run`: build it (ESP-IDF v6.0.2) and put it on the badge (BadgeLink).
+- `make install-bin`, then `make run`: put the ready-made `ink.bin` on the badge (BadgeLink).
+- `make install`, then `make run`: build it (ESP-IDF v6.0.2) and put it on the badge.
 - `make -C desktop`: the same code on a PC. `desktop/ink 40 film.raw` writes the pictures (raw RGB565,
   400x240, 40 a second), `desktop/ink small 40 film.raw` the same at 320x192, `desktop/ink wav ink.wav`
   the music.
+- `python3 tools/icon.py`: make the icons in `metadata/` again, from a picture of the film (needs Pillow
+  and the PC build).
 
 After the film a card shows the pictures a second of each part; the same numbers go to
 `/sd/ink/log.txt`. F1 plays the film again. F2 plays it again at 320x192: less sharp, and half as fast
@@ -44,4 +47,5 @@ Six parts of four bars, at 96 beats a minute:
 - The film's clock is the place the sound plays. The water moves on by the time between two pictures,
   so it is not the same twice, and a slower badge gets the same film with other whirls.
 
-The code is MIT, the build files CC0-1.0; `port-kit/` has its own licences.
+The code is MIT, the build files CC0-1.0; `port-kit/` has its own licences. `metadata/LICENSE` has the
+texts of the licences in the binary.

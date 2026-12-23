@@ -9,7 +9,7 @@
 
 #define EIGHTH (BEAT / 2)
 static look_t look;
-static uint8_t* title;                  // the letters, W x H
+static uint8_t* title;                  // the letters, at the picture's size
 static uint8_t curve[2][1024];          // how much colour an amount of ink gives: on paper, at night
 static float dim[1024], glow[1024];     // what the sums do to light: paper lets less through, the night gives more
 static float last; static bool walled; static int mode;
@@ -24,8 +24,8 @@ static float smooth(float a, float b, float x) { x = (x - a) / (b - a); x = x < 
 static void tables(bool night, float white, float gain) {
     if (mode != (int)night) {
         mode = night;
-        for (int k = 0; k < INKS; k++) for (int i = 0; i < 1024; i++) {
-            const uint8_t* c = night ? gives[k] : takes[k]; const uint32_t f = curve[night][i];
+        for (int k = 0; k < INKS; k++) for (int i = 0; i <= INK_FULL; i++) {
+            const uint8_t* c = night ? gives[k] : takes[k]; const uint32_t f = curve[night][i * 1023 / INK_FULL];
             look.ink[k][i] = (f * c[0] >> 8) << 20 | (f * c[1] >> 8) << 10 | (f * c[2] >> 8);
         }
         for (int i = 0; i < 256; i++) {
@@ -42,17 +42,18 @@ static void tables(bool night, float white, float gain) {
     }
 }
 
-// ---- the title: thick lines with round ends ----
+// ---- the title: thick lines with round ends, in the film's pixels ----
 static const float strokes[][4] = {
     {101, 70, 101, 170},                                            // I
     {139, 170, 139, 70}, {139, 70, 205, 170}, {205, 170, 205, 70},  // N
     {243, 70, 243, 170}, {243, 128, 299, 70}, {262, 108, 301, 170}, // K
 };
 static void make_title(void) {
+    const int W = pic_w, H = pic_h;
     for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
         float best = 1e9f;
         for (unsigned k = 0; k < sizeof strokes / sizeof strokes[0]; k++) {
-            const float* s = strokes[k]; const float ax = s[2] - s[0], ay = s[3] - s[1], px = x + .5f - s[0], py = y + .5f - s[1];
+            const float* s = strokes[k]; const float ax = s[2] - s[0], ay = s[3] - s[1], px = (x + .5f) * FW / W - s[0], py = (y + .5f) * FH / H - s[1];
             float h = (px * ax + py * ay) / (ax * ax + ay * ay); h = h < 0 ? 0 : h > 1 ? 1 : h;
             const float dx = px - ax * h, dy = py - ay * h, d = dx * dx + dy * dy; if (d < best) best = d;
         }
@@ -88,28 +89,28 @@ static void eighth(int n) {
     const float t = n * EIGHTH; const int bar = n / 8, pos = n & 7;
     switch (bar / 4) {
     case 0:     // a drop on beats 1 and 3, near the middle: ink, then clear water, and each pushes the others out into rings
-        if (!(pos & 3)) { static const int8_t inks[8] = {0, -1, 0, -1, 1, -1, 0, 1}; const int k = bar * 2 + pos / 4; drop(t, W / 2 + 7 * cosf(k * 2.4f), H / 2 + 7 * sinf(k * 2.4f), inks[k], inks[k] < 0 ? 2500 : k == 7 ? 4000 : 5000, .5f); }
+        if (!(pos & 3)) { static const int8_t inks[8] = {0, -1, 0, -1, 1, -1, 0, 1}; const int k = bar * 2 + pos / 4; drop(t, FW / 2 + 7 * cosf(k * 2.4f), FH / 2 + 7 * sinf(k * 2.4f), inks[k], inks[k] < 0 ? 2500 : k == 7 ? 4000 : 5000, .5f); }
         break;
     case 1:     // a jet on each beat, from the left and the right in turn; gold drops between
-        if (!(pos & 1)) { const int k = (bar - 4) * 4 + pos / 2; const bool left = !(k & 1); jet(t, left ? 10 : W - 10, H / 2 + 75 * sinf(k * 1.9f + 1), left ? 300 : -300, 40 * sinf(k * 2.7f), left ? 1 : 0, .35f); }
+        if (!(pos & 1)) { const int k = (bar - 4) * 4 + pos / 2; const bool left = !(k & 1); jet(t, left ? 10 : FW - 10, FH / 2 + 75 * sinf(k * 1.9f + 1), left ? 300 : -300, 40 * sinf(k * 2.7f), left ? 1 : 0, .35f); }
         else if ((pos & 3) == 3) drop(t, 60 + 280 * rnd(n), 40 + 160 * rnd(n + 99), 2, 1300, .3f);
         break;
     case 2:     // gold on beats 2 and 4, across the tray from the rod
-        if ((pos & 3) == 2) drop(t, W - rod_x, H - rod_y, 2, 2200, .35f);
+        if ((pos & 3) == 2) drop(t, FW - rod_x, FH - rod_y, 2, 2200, .35f);
         break;
     case 3:     // clear water opens three holes
         if (!pos && bar < 15) { static const float at[3][2] = {{130, 90}, {285, 150}, {200, 105}}; drop(t, at[bar - 12][0], at[bar - 12][1], -1, 9000, .8f); }
         break;
     case 4:     // all of it: a drop on each beat (each fourth is clear water: a black hole), and jets from the corners between
         if (!(pos & 1)) { const int k = (n / 2) & 3; drop(t, 50 + 300 * rnd(n * 3), 40 + 160 * rnd(n * 3 + 1), k == 3 ? -1 : k, k == 3 ? 5200 : 3600, .3f); }
-        else { const int k = (n / 2) & 3; const float x = k == 0 || k == 3 ? 15 : W - 15, y = k < 2 ? 15 : H - 15, far = sqrtf((W / 2 - x) * (W / 2 - x) + (H / 2 - y) * (H / 2 - y)); jet(t, x, y, (W / 2 - x) / far * 320, (H / 2 - y) / far * 320, (n / 2 + 1) % 3, .25f); }
+        else { const int k = (n / 2) & 3; const float x = k == 0 || k == 3 ? 15 : FW - 15, y = k < 2 ? 15 : FH - 15, far = sqrtf((FW / 2 - x) * (FW / 2 - x) + (FH / 2 - y) * (FH / 2 - y)); jet(t, x, y, (FW / 2 - x) / far * 320, (FH / 2 - y) / far * 320, (n / 2 + 1) % 3, .25f); }
         break;
     default: break;
     }
 }
 
 bool ink_init(void) {
-    if (!fluid_init() || !(title = plat_big(W * H))) return false;
+    if (!fluid_init() || !(title = plat_big(FW * FH))) return false;
     make_title();
     for (int i = 0; i < 1024; i++) {
         const float x = i / 1023.0f;
@@ -118,8 +119,13 @@ bool ink_init(void) {
     }
     ink_start(); return true;
 }
+void ink_size(int w, int h) {
+    if (w != pic_w || h != pic_h) { fluid_size(w, h); make_title(); }
+    ink_start();
+}
 void ink_start(void) { fluid_reset(); memset(spouts, 0, sizeof spouts); last = -1; walled = false; rod_was = false; mode = -1; key[0] = -1; }
 
+void ink_still(uint16_t* out) { tables(false, 0, 1); look.mask = NULL; fluid_frame(out, 1 / 30.0f, .5f, .6f, &look); }
 void ink_frame(uint16_t* out, float t) {
     float dt = last < 0 ? 1 / 60.0f : t - last; dt = dt < 1e-3f ? 1e-3f : dt > 1 / 15.0f ? 1 / 15.0f : dt;
     for (int n = last < 0 ? 0 : (int)floorf(last / EIGHTH) + 1; n * EIGHTH <= t && n < 24 * 8; n++) eighth(n);
@@ -133,16 +139,16 @@ void ink_frame(uint16_t* out, float t) {
     float calm = .5f, curl = .6f; const float pull = 1 - expf(-dt * 25); rod_now = false;
     if (t >= T_STIR && t < T_BREAK) {           // a figure of eight, once in two bars, with a line of ink behind it
         const float w = 2 * PI / (2 * BAR), a = (t - T_STIR) * w; calm = .4f;
-        rod(W / 2 + 140 * sinf(a), H / 2 + 75 * sinf(2 * a), 140 * w * cosf(a), 150 * w * cosf(2 * a), pull, (int)((t - T_STIR) / BAR) & 1 ? 0 : 1);
+        rod(FW / 2 + 140 * sinf(a), FH / 2 + 75 * sinf(2 * a), 140 * w * cosf(a), 150 * w * cosf(2 * a), pull, (int)((t - T_STIR) / BAR) & 1 ? 0 : 1);
     } else if (t >= T_BREAK && t < T_NIGHT) {   // the water comes to rest; in the last bar six pushes turn all of it, faster and faster
         const float s = (t - (T_NIGHT - BAR)) / BAR; calm = s > 0 ? .3f : .5f + smooth(T_BREAK, T_NIGHT - BAR, t);
-        if (s > 0) for (int k = 0; k < 6; k++) { const float a = k * PI / 3 + t; fluid_push(W / 2 + 80 * cosf(a), H / 2 + 70 * sinf(a), 14, -260 * s * s * sinf(a), 260 * s * s * cosf(a), 1 - expf(-dt * 6)); }
+        if (s > 0) for (int k = 0; k < 6; k++) { const float a = k * PI / 3 + t; fluid_push(FW / 2 + 80 * cosf(a), FH / 2 + 70 * sinf(a), 14, -260 * s * s * sinf(a), 260 * s * s * cosf(a), 1 - expf(-dt * 6)); }
     } else if (t >= T_NIGHT && t < T_TITLE) {   // the rod goes round, a turn a bar, and the other way after two bars
         const int bar = (int)((t - T_NIGHT) / BAR); const float w = (bar & 2 ? -1 : 1) * 2 * PI / BAR, a = (t - T_NIGHT) * w; calm = .3f;
-        rod(W / 2 + 120 * cosf(a), H / 2 + 70 * sinf(a), -120 * w * sinf(a), 70 * w * cosf(a), pull, bar % 3);
+        rod(FW / 2 + 120 * cosf(a), FH / 2 + 70 * sinf(a), -120 * w * sinf(a), 70 * w * cosf(a), pull, bar % 3);
     } else if (t >= T_TITLE) {                  // a slow rod around the letters, so that ink streams past them; then rest
         const float w = 2 * PI / (2 * BAR), a = (t - T_TITLE) * w, f = 1 - smooth(T_TITLE + 4, T_TITLE + 6.5f, t); calm = .8f + 1.2f * (1 - f); curl = .3f;
-        if (f > 0) rod(W / 2 + 172 * cosf(a), H / 2 + 98 * sinf(a), -172 * w * sinf(a) * f, 98 * w * cosf(a) * f, pull * f, -1);
+        if (f > 0) rod(FW / 2 + 172 * cosf(a), FH / 2 + 98 * sinf(a), -172 * w * sinf(a) * f, 98 * w * cosf(a) * f, pull * f, -1);
     } else if (t >= T_JETS) calm = .4f;
     rod_was = rod_now;
 
@@ -153,5 +159,5 @@ void ink_frame(uint16_t* out, float t) {
     look.mask = t >= T_TITLE ? title : NULL;
     look.fill = (int)(256 * (1 - expf(-dt * 3 * smooth(T_TITLE + .3f, T_TITLE + 2.3f, t))));
     look.keep = (int)(32768 * expf(-dt * 1.2f * smooth(T_TITLE + 2.5f, T_TITLE + 6, t)));
-    fluid_step(dt, calm, curl); fluid_draw(out, dt, &look); last = t;
+    fluid_frame(out, dt, calm, curl, &look); last = t;
 }

@@ -16,8 +16,12 @@
 #define HOT __attribute__((noinline))
 #endif
 #define INLINE static inline __attribute__((always_inline))
-#define W 400
-#define H 240
+// The film is laid out for 400x240: all places, sizes and speeds in ink.c and for fluid.c's calls are in
+// those units. The picture is that size, or smaller in the same shape (a multiple of 4 each way): less sharp,
+// and less work.
+#define FW 400
+#define FH 240
+extern int pic_w, pic_h;                     // the picture's size now
 #define PI 3.14159265f
 
 // ---- the film's time: 96 beats a minute, so a bar is 2.5 seconds ----
@@ -39,32 +43,40 @@ int64_t plat_us(void);
 
 // ---- the film (ink.c): init once, start, then a picture for each time ----
 bool ink_init(void);
+void ink_size(int w, int h);                 // between two films: FW x FH, or 320x192. Clear water after it.
 void ink_start(void);                        // clear water again
-void ink_frame(uint16_t* out, float t);      // W x H, RGB565. The water moves on from the last picture's time.
-typedef struct { uint32_t flow, dye; } stats_t;      // microseconds of the last picture: the water's flow, the ink and its colours
+void ink_frame(uint16_t* out, float t);      // pic_w x pic_h, RGB565. The water moves on from the last picture's time.
+void ink_still(uint16_t* out);               // for a measurement: a picture in which nothing happens
+typedef struct { uint32_t flow, dye, step[5]; } stats_t;      // microseconds of the last picture: the water's flow (on the second core, while the ink moves), and both together; step: the five steps of the flow
 extern stats_t stats;
 
 // ---- the water and the ink (fluid.c) ----
-// Places and sizes are in pixels, speeds in pixels a second.
+// Places and sizes are in the film's pixels (400x240), speeds in those a second.
 #define INKS 3
-// How ink becomes colour. Each ink's amount (0 to 1023) gives three sums of 10 bits (red << 20, green << 10,
+#ifndef INK_BITS
+#define INK_BITS 8              // of each ink's amount in a pixel
+#endif
+#define INK_FULL ((1 << INK_BITS) - 1)
+// How ink becomes colour. Each ink's amount (0 to INK_FULL) gives three sums of 10 bits (red << 20, green << 10,
 // blue), at most 255 each; the paper's map (0 to 255) gives a fourth. The sum of the four picks the red,
 // green and blue of the pixel. So the same tables give ink that takes light away from paper, or ink that glows.
 typedef struct {
-    uint32_t ink[INKS][1024], paper[256];
+    uint32_t ink[INKS][INK_FULL + 1], paper[256];
     uint16_t r[1024], g[1024], b[1024];      // already at their place in RGB565
-    const uint8_t* mask;                     // W x H, 0 to 255, or NULL: where ink 0 gathers
+    const uint8_t* mask;                     // the picture's size, 0 to 255, or NULL: where ink 0 gathers
     int keep, fill;                          // with a mask: what stays of all ink in a picture (of 32768), and how much of the mask fills up (of 256)
 } look_t;
 bool fluid_init(void);
+void fluid_size(int w, int h);               // sets pic_w and pic_h, makes the paper for them, and resets
 void fluid_reset(void);
-void fluid_walls(const uint8_t* mask);       // W x H, 0 to 255: a cell with a tenth of it covered is a wall. NULL: only the tray's edge
+void fluid_walls(const uint8_t* mask);       // the picture's size, 0 to 255: a cell with a tenth of it covered is a wall. NULL: only the tray's edge
 void fluid_dye(float x, float y, float r, int ink);                         // a round spot of this ink in place of what was there; ink -1: clear water
 void fluid_push(float x, float y, float r, float vx, float vy, float k);    // pull the water's speed to (vx, vy); k: how much of the way, 0 to 1
 void fluid_source(float x, float y, float r, float rate);                   // new liquid comes up here: pixels of area a second
-void fluid_step(float dt, float calm, float curl);   // the water's flow. calm: how fast it comes to rest, 1/s; curl: how much the whirls are kept up
-void fluid_draw(uint16_t* out, float dt, const look_t* look);       // moves the ink with the water and makes the picture
-uint8_t fluid_paper(int x, int y);           // the paper's map: the edge's shade in the top 4 bits, the grain in the low 4
+// A picture: moves the ink with the water and gives it its colours, and works out the water's next speed.
+// calm: how fast the water comes to rest, 1/s; curl: how much the whirls are kept up.
+void fluid_frame(uint16_t* out, float dt, float calm, float curl, const look_t* look);
+extern bool fluid_solo;                      // for a measurement: the second core leaves the ink to the first
 
 // ---- the music (synth.c): the same for the same place in the film ----
 void synth_start(int rate);

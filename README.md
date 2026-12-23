@@ -5,12 +5,15 @@ it while it plays: the water's flow, the ink, the paper and the music. The app h
 
 - `make install`, then `make run`: build it (ESP-IDF v6.0.2) and put it on the badge (BadgeLink).
 - `make -C desktop`: the same code on a PC. `desktop/ink 40 film.raw` writes the pictures (raw RGB565,
-  400x240, 40 a second), `desktop/ink wav ink.wav` the music.
+  400x240, 40 a second), `desktop/ink small 40 film.raw` the same at 320x192, `desktop/ink wav ink.wav`
+  the music.
 
-F1 plays it again, the volume keys work (it starts at 40), Esc goes to the launcher. After the film a
-card shows the pictures a second of each part; the same numbers go to `/sd/ink/log.txt`.
+After the film a card shows the pictures a second of each part; the same numbers go to
+`/sd/ink/log.txt`. F1 plays the film again. F2 plays it again at 320x192: less sharp, and half as fast
+again. The volume keys work (it starts at 40), Esc goes to the launcher.
 
-On the badge the first version runs at about 24 pictures a second (`NOTES.md` has the numbers).
+On the badge the film runs at about 37 pictures a second at 400x240 and about 53 at 320x192 (`NOTES.md`
+has the numbers).
 
 ## The film
 
@@ -29,8 +32,9 @@ Six parts of four bars, at 96 beats a minute:
 
 - `src/fluid.c`: the water's speed is on a grid of 100x60 cells, in whole numbers ("stable fluids": carry
   the speed along, keep the whirls up, take the squeeze away with a pressure). The ink has the picture's
-  own size, 400x240, three inks of 16 bits. Each pixel looks back along the flow for its ink, and its
-  colour is made in the same pass, on both cores.
+  own size, 400x240, a byte for each of the three inks. Each pixel looks back along the flow for its ink,
+  and its colour is made in the same pass, on both cores. The second core first works out the water's
+  next speed, so the ink moves with the speed of the picture before.
 - A drop is a place where new liquid comes up. That pushes all that is there outwards, which is how
   marbled paper gets its rings.
 - The colour comes from tables that are made for each picture: on paper each ink takes light away, at

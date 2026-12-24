@@ -58,7 +58,7 @@ extern stats_t stats;
 #endif
 #define INK_FULL ((1 << INK_BITS) - 1)
 // How ink becomes colour. Each ink's amount (0 to INK_FULL) gives three sums of 10 bits (red << 20, green << 10,
-// blue), at most 255 each; the paper's map (0 to 255) gives a fourth. The sum of the four picks the red,
+// blue); the paper's map (0 to 255) gives a fourth. The sum of the four, at most 1023, picks the red,
 // green and blue of the pixel. So the same tables give ink that takes light away from paper, or ink that glows.
 typedef struct {
     uint32_t ink[INKS][INK_FULL + 1], paper[256];
@@ -66,6 +66,11 @@ typedef struct {
     const uint8_t* mask;                     // the picture's size, 0 to 255, or NULL: where ink 0 gathers
     int keep, fill;                          // with a mask: what stays of all ink in a picture (of 32768), and how much of the mask fills up (of 256)
 } look_t;
+look_t* ink_look(bool night, float white, float gain);     // the colours for a picture outside the film: paper or night, how white, how much more glow
+#define SETS 4
+void ink_set(int set);                       // other inks, until ink_start; 0: the film's
+uint32_t ink_light(int ink);                 // an ink's light, 0xrrggbb; 3: water
+const uint8_t* ink_title(void);              // the title's letters, as a mask
 bool fluid_init(void);
 void fluid_size(int w, int h);               // sets pic_w and pic_h, makes the paper for them, and resets
 void fluid_reset(void);
@@ -73,6 +78,9 @@ void fluid_walls(const uint8_t* mask);       // the picture's size, 0 to 255: a 
 void fluid_dye(float x, float y, float r, int ink);                         // a round spot of this ink in place of what was there; ink -1: clear water
 void fluid_push(float x, float y, float r, float vx, float vy, float k);    // pull the water's speed to (vx, vy); k: how much of the way, 0 to 1
 void fluid_source(float x, float y, float r, float rate);                   // new liquid comes up here: pixels of area a second
+void fluid_whirl(float x, float y, float r, float speed, float k);          // pull the water round this place; speed: at r, over 0 is clockwise
+void fluid_turn(float by);                   // the tray turns clockwise by this much more, in radians a second: the water stays behind
+void fluid_lean(float ax, float ay, const float* weight);   // the tray leans: how hard it pulls, in pixels/s2, on full ink of weight 1. weight: of each ink; under 0 it floats
 // A picture: moves the ink with the water and gives it its colours, and works out the water's next speed.
 // calm: how fast the water comes to rest, 1/s; curl: how much the whirls are kept up.
 void fluid_frame(uint16_t* out, float dt, float calm, float curl, const look_t* look);
@@ -81,3 +89,9 @@ extern bool fluid_solo;                      // for a measurement: the second co
 // ---- the music (synth.c): the same for the same place in the film ----
 void synth_start(int rate);
 void synth_fill(int16_t* out, int frames);   // stereo
+// Free play: after synth_play the film's song is over, and four bars of one of its parts go round (SONG_OFF: none).
+// Both can be called while another task is in synth_fill.
+enum { SONG_OFF, SONG_SLOW, SONG_GROOVE, SONG_NIGHT, SONGS };
+void synth_play(int song);
+int  synth_now(void);            // free play: which half of which sixteenth of the four bars sounds, 0 to 127
+void synth_key(int midi, int kind, float pan);   // a note; kind: the sound of ink 0 to 2, or 3: water

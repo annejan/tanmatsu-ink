@@ -13,6 +13,28 @@ address and undefined-behaviour sanitizers and with the thread sanitizer: clean.
 of size is the same, pixel for pixel, as one after a fresh start. The badge's numbers are in "On the
 badge" below.
 
+## Free play (2026-12-24)
+
+After the film: `src/play.c` (no badge code), with the keys, pad, mouse and motion sensor in `main/main.c`. The
+controls are in the README. Checked on a PC with a script (`desktop/ink play`): address and undefined-behaviour
+sanitizers clean, and the film is the same as before, bit for bit, picture and sound. The badge build is
+659,600 bytes, 11 AppFS pages.
+
+- On the badge (2026-12-24, `TEST` 1): free play 29 to 37 fps at 400x240 on
+  a full tray (lowest with the letters as walls), 47 with little ink, worst picture 37 ms. The film did not
+  drop when the USB host started at 3 s; after that 45 KB of internal RAM is free (measured before the mirror,
+  comb, words, loop and prints came in). A print took about 6 s to write and did not show in the frame rate.
+- Played by hand on the badge (2026-12-24): the picture, the sound and the keys are good. Not reported on yet:
+  which way the ink runs when the badge leans or turns (the axes come from tanmatsu-graceloader
+  `main/graceloader_imu.h`), how hard a knock must be, and a real pad and mouse.
+- `gamepad_numbering()` in `port-kit/` has a rule for 12-button pads that the shared kit does not have yet:
+  the next sync removes it.
+- `TEST` in `main/main.c` at 1: 6 s of film, 30 s of free play by a script, then the launcher.
+- A pull that is the same everywhere does nothing in a closed tray, so tilt works on the ink's weight:
+  indigo 1, crimson 0.5, gold -0.6.
+- Ink fades by one step of 255 at a time; a smaller step is lost in a byte.
+- Small tilts and turns count as none, or the water would never rest and the ink would blur.
+
 ## Release 1.0.0 (2026-12-23)
 
 `ink.bin` is the build of `version.txt` 1.0.0 (521840 bytes, 8 AppFS pages), and `metadata/` is what the
@@ -110,10 +132,7 @@ What the measurements said:
 
 - The letters as walls from the start, with no ink in them: the title shows as clear paper while the ink
   flows around it.
-- Tilt: the BSP has a driver for the BMI270. After the film, the ink could move as the badge is tilted.
-  Not tried on the badge.
 - The top byte of a pixel's word is not used: room for a fourth ink.
-- Free play after the film: keys that pour and stir, at either size.
 - More speed at 400x240 is hard to find now. Not tried: the flow for every second picture (about 3 ms of
   one core); the paper's map from a small tile and a shade for each cell (96 KB less memory to read).
   Tried on a PC and left out: a table from ink to colour needs too many steps of ink to look right.
@@ -133,6 +152,11 @@ What the measurements said:
   The memory is for the full size, and a change of size makes the paper and the title again.
 - What comes up in a drop is taken away evenly from the whole tray, or the pressure has no answer in a
   closed tray.
+- At night the inks add up as light and then become a screen's value (sRGB), 2026-12-24. Before, they were
+  added as values, which gave pale edges where two inks meet and greyish mixes. One ink alone looks the same.
+  Paper needs no such step: there the inks multiply, and that comes out the same either way. The price is
+  coarser dark tones (10 bits for a sum of light), which the grain hides on a PC. Not seen on the badge yet,
+  and `ink.bin` (1.0.0) is from before it. `tools/icon.py` makes its pictures smaller as light too.
 - The music is made at half the codec's rate (22050 Hz) in the sound's task; each sample goes out twice,
   the first halfway from the one before.
 

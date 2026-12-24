@@ -36,6 +36,7 @@ static uint8_t* kind;                   // 0: wall; 1: water with water on all f
 static uint32_t* dye[2];                // a pixel: three inks of INK_BITS each, the first one lowest
 static uint8_t* paper;
 static int cur;
+static float lean_x, lean_y; static int weigh[INKS];     // how the tray leans, and what each ink weighs against water (256: a full weight)
 stats_t stats;
 
 INLINE int clampi(int a, int lo, int hi) { return a < lo ? lo : a > hi ? hi : a; }
@@ -76,7 +77,7 @@ void fluid_reset(void) {
     SIZE;
     memset(u, 0, VN * 2); memset(v, 0, VN * 2); memset(u1, 0, VN * 2); memset(v1, 0, VN * 2); memset(un, 0, VN * 2); memset(vn, 0, VN * 2);
     memset(p, 0, VN * 4); memset(dv, 0, VN * 4); memset(src, 0, VN * 4);
-    memset(dye[0], 0, W * H * 4); memset(dye[1], 0, W * H * 4); cur = 0; fluid_walls(NULL);
+    memset(dye[0], 0, W * H * 4); memset(dye[1], 0, W * H * 4); cur = 0; lean_x = lean_y = 0; fluid_walls(NULL);
 }
 
 void fluid_dye(float x, float y, float r, int ink) {
@@ -109,6 +110,23 @@ void fluid_source(float x, float y, float r, float rate) {      // src is in the
     AROUND(x, y, r, { src[c] += (int)(256 * rate / (CELL * CELL) / (PI * rc * rc) * bell); });
 }
 
+void fluid_whirl(float x, float y, float r, float speed, float k) {
+    SIZE; x *= SC; y *= SC; r *= SC;
+    const float s = speed * SC * VU;
+    AROUND(x, y, r, {
+        const int tx = clampi((int)(-(j - cy_) / rc * s), -VMAX, VMAX); const int ty = clampi((int)((i - cx_) / rc * s), -VMAX, VMAX);
+        u[c] = (int16_t)(u[c] + (int)((tx - u[c]) * k * bell)); v[c] = (int16_t)(v[c] + (int)((ty - v[c]) * k * bell));
+    });
+}
+void fluid_turn(float by) {
+    SIZE; const float s = by * CELL * VU;
+    for (int j = 1; j < VH - 1; j++) for (int i = 1; i < VW - 1; i++) {
+        const int c = j * VW + i; if (!kind[c]) continue;
+        u[c] = (int16_t)clampi(u[c] + (int)((j - .5f * (VH - 1)) * s), -VMAX, VMAX); v[c] = (int16_t)clampi(v[c] - (int)((i - .5f * (VW - 1)) * s), -VMAX, VMAX);
+    }
+}
+void fluid_lean(float ax, float ay, const float* weight) { lean_x = ax; lean_y = ay; for (int k = 0; k < INKS; k++) weigh[k] = weight ? (int)(weight[k] * 256) : 0; }
+
 // Reads u and v, which the ink pass reads at the same time, and writes the next speed to un and vn.
 static float f_dt, f_calm, f_curl;
 INLINE void flow_for(const int W, const int H) {
@@ -121,6 +139,16 @@ INLINE void flow_for(const int W, const int H) {
         const int q = (sy >> 8) * VW + (sx >> 8), fx = sx & 255, fy = sy & 255;
         int a = LERP(u[q], u[q + 1], fx), b = LERP(u[q + VW], u[q + VW + 1], fx); a = LERP(a, b, fy) * damp; u1[c] = (int16_t)((a + ((a >> 31) & 32767)) >> 15);        // towards 0, so that it gets there
         a = LERP(v[q], v[q + 1], fx); b = LERP(v[q + VW], v[q + VW + 1], fx); a = LERP(a, b, fy) * damp; v1[c] = (int16_t)((a + ((a >> 31) & 32767)) >> 15);
+    }
+    // Ink that is heavier or lighter than water: the ink in a cell's middle pulls the cell along. A pull that is
+    // the same everywhere would do nothing: the tray is closed, and the pressure takes that away.
+    if (lean_x != 0 || lean_y != 0) {
+        const int ax = (int)(lean_x * SC * dt * VU * 64 / FULL), ay = (int)(lean_y * SC * dt * VU * 64 / FULL); const uint32_t* const ink = dye[cur];
+        for (int j = 1; j < VH - 1; j++) for (int i = 1; i < VW - 1; i++) {
+            const int c = j * VW + i; const uint32_t a = ink[((j - 1) * CELL + CELL / 2) * W + (i - 1) * CELL + CELL / 2]; if (!a || !kind[c]) continue;
+            const int m = (int)(a & FULL) * weigh[0] + (int)(a >> B1 & FULL) * weigh[1] + (int)(a >> B2) * weigh[2];
+            u1[c] = (int16_t)clampi(u1[c] + m * ax / 16384, -VMAX, VMAX); v1[c] = (int16_t)clampi(v1[c] + m * ay / 16384, -VMAX, VMAX);
+        }
     }
     int64_t now = plat_us(); stats.step[0] = (uint32_t)(now - start);
     // 2: a coarse grid smooths the small whirls away; push each one around its middle to keep it

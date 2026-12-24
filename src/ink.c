@@ -12,25 +12,38 @@ static look_t look;
 static uint8_t* title;                  // the letters, at the picture's size
 static uint8_t curve[2][1024];          // how much colour an amount of ink gives: on paper, at night
 static float dim[1024], glow[1024];     // what the sums do to light: paper lets less through, the night gives more
+static uint16_t lit[256];               // at night: how much light a colour value of an ink is, for the sum
 static float last; static bool walled; static int mode;
 static float key[3];
 
 // ---- the colours ----
 // On paper each ink takes red, green and blue away (255: nearly all of it): indigo, crimson, gold.
 // At night each ink gives light: blue, pink, amber.
-static const uint8_t takes[INKS][3] = {{235, 190, 95}, {30, 215, 170}, {8, 38, 215}}, gives[INKS][3] = {{25, 150, 255}, {255, 40, 130}, {255, 170, 20}};
+// The other sets are for free play. At night the three together may not give more than a sum holds: see LIGHT.
+static const uint8_t taken[SETS][INKS][3] = {{{235, 190, 95}, {30, 215, 170}, {8, 38, 215}}, {{240, 238, 225}, {225, 70, 90}, {40, 165, 220}}, {{225, 95, 175}, {120, 25, 220}, {40, 220, 95}}, {{250, 55, 20}, {15, 245, 75}, {5, 18, 240}}},
+    given[SETS][INKS][3] = {{{25, 150, 255}, {255, 40, 130}, {255, 170, 20}}, {{150, 160, 190}, {10, 200, 180}, {255, 90, 15}}, {{10, 175, 110}, {160, 230, 20}, {255, 30, 170}}, {{255, 35, 30}, {30, 235, 50}, {45, 70, 255}}};
+static int set_;
+#define takes taken[set_]
+#define gives given[set_]
 static const float sheet[3] = {1.0f, .965f, .89f};
+// A screen's values are not light: about its square root. Glows add up as light, so at night the sums are light,
+// and become a screen's value (sRGB) after that. Added as values, two inks give a pale edge where they meet.
+// On paper the inks multiply, and that is the same either way. LIGHT: as fine as the 10 bits of a sum allow.
+#define LIGHT 320.0f
+static float to_light(float v) { return v <= .04045f ? v / 12.92f : powf((v + .055f) / 1.055f, 2.4f); }
+static float to_value(float l) { return l <= .0031308f ? l * 12.92f : 1.055f * powf(l, 1 / 2.4f) - .055f; }
 static float smooth(float a, float b, float x) { x = (x - a) / (b - a); x = x < 0 ? 0 : x > 1 ? 1 : x; return x * x * (3 - 2 * x); }
 static void tables(bool night, float white, float gain) {
     if (mode != (int)night) {
         mode = night;
         for (int k = 0; k < INKS; k++) for (int i = 0; i <= INK_FULL; i++) {
             const uint8_t* c = night ? gives[k] : takes[k]; const uint32_t f = curve[night][i * 1023 / INK_FULL];
-            look.ink[k][i] = (f * c[0] >> 8) << 20 | (f * c[1] >> 8) << 10 | (f * c[2] >> 8);
+            const uint32_t r = f * c[0] >> 8, g = f * c[1] >> 8, b = f * c[2] >> 8;
+            look.ink[k][i] = night ? (uint32_t)lit[r] << 20 | (uint32_t)lit[g] << 10 | lit[b] : r << 20 | g << 10 | b;
         }
         for (int i = 0; i < 256; i++) {
             const uint32_t shade = (uint32_t)i >> 4, grain = ((uint32_t)i & 15) >> 2;
-            look.paper[i] = night ? grain << 20 | grain << 10 | (4 + grain + (15 - shade) / 3) : (shade * 2 + grain) << 20 | (shade * 9 / 4 + grain) << 10 | (shade * 3 + grain);
+            look.paper[i] = night ? (grain >> 1) << 20 | (grain >> 1) << 10 | lit[4 + grain + (15 - shade) / 3] : (shade * 2 + grain) << 20 | (shade * 9 / 4 + grain) << 10 | (shade * 3 + grain);
         }
     }
     if (key[0] == (float)night && key[1] == white && key[2] == gain) return;
@@ -115,16 +128,21 @@ bool ink_init(void) {
     for (int i = 0; i < 1024; i++) {
         const float x = i / 1023.0f;
         curve[0][i] = (uint8_t)(255 * (.75f * smooth(.04f, .5f, x) + .25f * x)); curve[1][i] = (uint8_t)(255 * smooth(.02f, .7f, x));
-        dim[i] = expf(-i / 96.0f); glow[i] = 1 - expf(-i / 110.0f);
+        dim[i] = expf(-i / 96.0f); glow[i] = to_value(1 - expf(-i / LIGHT));
     }
+    for (int i = 0; i < 256; i++) lit[i] = (uint16_t)(-LIGHT * logf(1 - to_light(1 - expf(-i / 110.0f))) + .5f);
     ink_start(); return true;
 }
 void ink_size(int w, int h) {
     if (w != pic_w || h != pic_h) { fluid_size(w, h); make_title(); }
     ink_start();
 }
-void ink_start(void) { fluid_reset(); memset(spouts, 0, sizeof spouts); last = -1; walled = false; rod_was = false; mode = -1; key[0] = -1; }
+void ink_start(void) { fluid_reset(); memset(spouts, 0, sizeof spouts); last = -1; walled = false; rod_was = false; ink_set(0); }
 
+void ink_set(int set) { set_ = set; mode = -1; key[0] = -1; }
+uint32_t ink_light(int ink) { return ink < INKS ? (uint32_t)gives[ink][0] << 16 | (uint32_t)gives[ink][1] << 8 | gives[ink][2] : 0x8090a0; }
+look_t* ink_look(bool night, float white, float gain) { tables(night, floorf(white * 64) / 64, 1 + floorf(gain * 16) / 16); return &look; }
+const uint8_t* ink_title(void) { return title; }
 void ink_still(uint16_t* out) { tables(false, 0, 1); look.mask = NULL; fluid_frame(out, 1 / 30.0f, .5f, .6f, &look); }
 void ink_frame(uint16_t* out, float t) {
     float dt = last < 0 ? 1 / 60.0f : t - last; dt = dt < 1e-3f ? 1e-3f : dt > 1 / 15.0f ? 1 / 15.0f : dt;

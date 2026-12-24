@@ -9,8 +9,8 @@
 
 #define SINES 2048
 #define SWING .2f
-enum { EP, LEAD = 4, BELL, ARP, BASS, VOICES };
-typedef struct { uint32_t pc, ic, pm, im; float amp, dec, rise, idx, idec, floor, l, r, send; int up; } voice_t;
+enum { EP, LEAD = 4, BELL, ARP, BASS, HAND, VOICES = HAND + 5 };       // HAND: the notes that a player plays
+typedef struct { uint32_t pc, ic, pm, im; float amp, dec, rise, idx, idec, floor, l, r, send; int up; float dl, dr; } voice_t;       // dl, dr: from the old pan to the new one, for a hand's note on a voice that still sounds
 static voice_t voice[VOICES];
 static float sine[SINES], hz[128];
 static struct { uint32_t ph; float sweep, amp; } kick;
@@ -18,6 +18,11 @@ static float snare, snare_tone, hat, crash, riser, riser_to, was;
 static uint32_t snare_ph, seed;
 static int16_t* echo[2]; static int echo_len, echo_cap, echo_at;
 static int rate, step; static long at, next;
+static volatile int want, half; static int song; static long began;      // song: -1 is the film's; half: the half sixteenth that sounds now, 0 to 127
+int synth_now(void) { return half; }
+static struct { uint8_t midi, kind; float pan; } keys[16]; static volatile uint32_t key_in; static uint32_t key_out; static int hand;
+void synth_play(int s) { want = s; }
+void synth_key(int midi, int kind, float pan) { const uint32_t i = key_in; keys[i & 15].midi = (uint8_t)midi; keys[i & 15].kind = (uint8_t)kind; keys[i & 15].pan = pan; __atomic_store_n(&key_in, i + 1, __ATOMIC_RELEASE); }
 
 static void note(int k, int midi, float ratio, float amp, float secs, float idx, float floor, float isecs, float pan, float send) {
     voice_t* o = voice + k; o->ic = (uint32_t)(hz[midi] * 4294967296.0f / rate); o->im = (uint32_t)(hz[midi] * ratio * 4294967296.0f / rate);
@@ -52,6 +57,7 @@ static void tick(int s) {
 }
 
 void synth_start(int r) {
+    want = song = -1; key_out = key_in; hand = 0;
     rate = r; step = 0; at = next = 0; echo_len = (int)(.75f * BEAT * rate); echo_at = 0; seed = 1; was = 0;
     for (int i = 0; i < SINES; i++) sine[i] = sinf(i * 2 * PI / SINES);
     for (int i = 0; i < 128; i++) hz[i] = 440 * powf(2, (i - 69) / 12.0f);
@@ -63,11 +69,34 @@ void synth_start(int r) {
 
 HOT void synth_fill(int16_t* out, int frames) {
     const float per = 4294967296.0f / rate, fast = expf(-1 / (.035f * rate)), kdec = expf(-1 / (.13f * rate)), sdec = expf(-1 / (.07f * rate)), tdec = expf(-1 / (.04f * rate)), hdec = expf(-1 / (.022f * rate)), cdec = expf(-1 / (.6f * rate));
+    if (want >= 0 && song < 0) {
+        // The film fades at the very end, but only on its way out: give what still sounds that loudness, or it comes back.
+        const float t = at / (float)rate, f = t < T_END - 1.5f ? 1 : t < T_END ? (T_END - t) / 1.5f : 0;
+        for (int k = 0; k < VOICES; k++) { voice[k].amp *= f; voice[k].rise *= f; }
+        kick.amp *= f; snare *= f; snare_tone *= f; hat *= f; crash *= f;
+        if (f < 1) for (int k = 0; k < 2; k++) for (int i = 0; i < echo_len; i++) echo[k][i] = (int16_t)(echo[k][i] * f);
+        song = want; step = 0; at = next = began = 0; riser = riser_to = 0;
+    }
+    if (song >= 0 && step) half = (step - 1) * 2 + ((at - began) * 2 > next - began);
+    for (const uint32_t in = __atomic_load_n(&key_in, __ATOMIC_ACQUIRE); key_out != in; key_out++) {
+        static const float ratio[4] = {1, 2, 3.5f, .5f}, loud[4] = {.26f, .2f, .2f, .3f}, secs[4] = {.7f, .5f, 1.4f, .25f}, bend[4] = {1.9f, 1.3f, 2.0f, 3.0f};
+        const int k = keys[key_out & 15].kind & 3; voice_t* o = voice + HAND + hand; const float ol = o->l, or = o->r;      // no click: the wave goes on where it is, and so does the pan
+        o->pc += (uint32_t)(int32_t)(sine[o->pm >> 21] * (o->idx + o->floor) * 683565248.0f); o->pm = 0;
+        note(HAND + hand, keys[key_out & 15].midi & 127, ratio[k], loud[k], secs[k], bend[k], .25f, k == 3 ? .05f : .25f, keys[key_out & 15].pan, .5f);
+        o->dl = (o->l - ol) / o->up; o->dr = (o->r - or) / o->up; o->l = ol; o->r = or; hand = (hand + 1) % (VOICES - HAND);
+    }
     for (int i = 0; i < frames; i++, at++) {
-        if (at >= next) { tick(step); step++; next = (long)((step * .25f + (step & 1 ? SWING * .25f : 0)) * BEAT * rate); }
+        if (song >= 0 && at >= next) {      // four bars go round, and the clock with them; another song starts at the next sixteenth
+            static const uint8_t from[SONGS] = {0, 0, 8, 16};
+            if (step == 64) { step = 0; at = next = 0; }
+            if (song != want) song = want;
+            if (song) tick(from[song] * 16 + step);
+            step++; began = at; next = (long)((step * .25f + (step & 1 ? SWING * .25f : 0)) * BEAT * rate);
+        }
+        if (song < 0 && at >= next) { tick(step); step++; next = (long)((step * .25f + (step & 1 ? SWING * .25f : 0)) * BEAT * rate); }
         float l = 0, r = 0, e = 0;
         for (int k = 0; k < VOICES; k++) {
-            voice_t* o = voice + k; if (o->up) { o->amp += o->rise; o->up--; } else if (o->amp < 1e-5f) continue; else o->amp *= o->dec;
+            voice_t* o = voice + k; if (o->up) { o->amp += o->rise; o->l += o->dl; o->r += o->dr; o->up--; } else if (o->amp < 1e-5f) continue; else o->amp *= o->dec;
             o->pm += o->im; o->pc += o->ic; o->idx *= o->idec;
             const float s = sine[(o->pc + (uint32_t)(int32_t)(sine[o->pm >> 21] * (o->idx + o->floor) * 683565248.0f)) >> 21] * o->amp;
             l += s * o->l; r += s * o->r; e += s * o->send;
@@ -87,7 +116,7 @@ HOT void synth_fill(int16_t* out, int frames) {
             if (++echo_at >= echo_len) echo_at = 0;
         }
         l += mid * .5f + el * .6f; r += mid * .5f + er * .6f;
-        const float t = at / (float)rate, fade = t > T_END - 1.5f ? (T_END - t) / 1.5f : 1, g = fade <= 0 ? 0 : .8f * fade;
+        const float t = at / (float)rate, fade = song < 0 && t > T_END - 1.5f ? (T_END - t) / 1.5f : 1, g = fade <= 0 ? 0 : .8f * fade;
         l *= g; r *= g; l = l > 1.5f ? 1.5f : l < -1.5f ? -1.5f : l; r = r > 1.5f ? 1.5f : r < -1.5f ? -1.5f : r;
         out[i * 2] = (int16_t)((l - l * l * l * (1 / 6.75f)) * 32000); out[i * 2 + 1] = (int16_t)((r - r * r * r * (1 / 6.75f)) * 32000);     // a soft ceiling
     }

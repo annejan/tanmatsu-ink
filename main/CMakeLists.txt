@@ -3,7 +3,7 @@
 file(GLOB FILM "../src/*.c")
 idf_component_register(
 	SRCS "main.c" ${FILM}
-	PRIV_REQUIRES esp_app_format esp_timer fatfs nvs_flash badge-bsp tpk_display tpk_audio tpk_sdlog tpk_crashlog
+	PRIV_REQUIRES esp_app_format esp_timer fatfs nvs_flash badge-bsp tpk_display tpk_audio tpk_badge_hid tpk_sdlog tpk_crashlog
 	INCLUDE_DIRS "."
 )
 target_compile_options(${COMPONENT_LIB} PRIVATE -Wno-misleading-indentation)

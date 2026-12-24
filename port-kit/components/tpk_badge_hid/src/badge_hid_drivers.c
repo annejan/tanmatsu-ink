@@ -110,6 +110,18 @@ gamepad_numbering_t gamepad_numbering(const hid_gamepad_t* gamepad, uint16_t vid
         return GAMEPAD_NUMBERING_PLAYSTATION;
     }
 
+    // tanmatsu-ink: an ordinary DirectInput pad (a Logitech F310 in its D mode) has twelve buttons in
+    // Sony's order, a hat, and two sticks in x, y, z and rz, with the triggers as plain buttons.
+    if (layout->hat.present && layout->button_count == 12 && layout->z.present && layout->rz.present &&
+        !layout->rx.present && !layout->ry.present && !layout->brake.present && !layout->accelerator.present) {
+        for (uint16_t i = 0; i < 12; i++) {
+            if (layout->button_usage[i] != i + 1) {
+                return GAMEPAD_NUMBERING_STANDARD;
+            }
+        }
+        return GAMEPAD_NUMBERING_PLAYSTATION;
+    }
+
     return GAMEPAD_NUMBERING_STANDARD;
 }
 

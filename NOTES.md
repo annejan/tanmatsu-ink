@@ -35,6 +35,14 @@ sanitizers clean, and the film is the same as before, bit for bit, picture and s
 - Ink fades by one step of 255 at a time; a smaller step is lost in a byte.
 - Small tilts and turns count as none, or the water would never rest and the ink would blur.
 
+## Release 1.1.0 (2026-12-24)
+
+`ink.bin` is the build of `version.txt` 1.1.0 (659600 bytes, 11 AppFS pages): free play, and the night colours
+that add up as light. This very binary has not run on the badge. The build before it has the same code and
+only another version number: it ran there through the film (36.2 pictures a second) and in free play, by hand.
+The app repository still has 1.0.0. `metadata/LICENSE` names the authors of the USB input code, which is in the
+binary now.
+
 ## Release 1.0.0 (2026-12-23)
 
 `ink.bin` is the build of `version.txt` 1.0.0 (521840 bytes, 8 AppFS pages), and `metadata/` is what the
@@ -155,8 +163,8 @@ What the measurements said:
 - At night the inks add up as light and then become a screen's value (sRGB), 2026-12-24. Before, they were
   added as values, which gave pale edges where two inks meet and greyish mixes. One ink alone looks the same.
   Paper needs no such step: there the inks multiply, and that comes out the same either way. The price is
-  coarser dark tones (10 bits for a sum of light), which the grain hides on a PC. Not seen on the badge yet,
-  and `ink.bin` (1.0.0) is from before it. `tools/icon.py` makes its pictures smaller as light too.
+  coarser dark tones (10 bits for a sum of light), which the grain hides on a PC. In `ink.bin`
+  from 1.1.0. `tools/icon.py` makes its pictures smaller as light too.
 - The music is made at half the codec's rate (22050 Hz) in the sound's task; each sample goes out twice,
   the first halfway from the one before.
 
